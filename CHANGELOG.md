@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Wait seven days before Dependabot proposes new Go module and GitHub Actions versions.
+
 ## 0.1.0 - 2026-12-21
 
 **Highlights:** Set a timeout for stalled speech, keep ordinary Telegram mentions out of quick actions, and get the Go crypto/x509 security fix for GO-2026-6809.
