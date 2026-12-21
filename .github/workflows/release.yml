@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: SemVer to rehearse
+        required: true
+        type: string
+      dry_run:
+        description: Rehearse only. Push the signed version tag to publish.
+        default: true
+        type: boolean
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.event_name == 'push' || inputs.dry_run
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      statuses: read
+    uses: openclaw/release-workflows/.github/workflows/release-source.yml@99313604435007b1bf10d809cf997a12458001e5 # v1
+    with:
+      version: ${{ inputs.version || github.ref_name }}
+      dry_run: ${{ github.event_name == 'workflow_dispatch' }}
+      strict-checks: true
+      source-archives: true
+      go-modules: '["."]'
+      generated-asset: clawgo-linux.tar.gz
+      test-command: bash scripts/release-linux.sh
+
+  smoke:
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and pair the published Linux binary with a local bridge
+        run: |
+          set -euo pipefail
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          cd "$RUNNER_TEMP"
+          for asset in SHA256SUMS clawgo-linux.tar.gz; do
+            curl -fsSL --retry 3 "$url/$asset" -o "$asset"
+          done
+          grep -E '^[a-f0-9]{64}  clawgo-linux\.tar\.gz$' SHA256SUMS | sha256sum --check -
+          tar -xzf clawgo-linux.tar.gz clawgo-linux-amd64
+          python3 "$GITHUB_WORKSPACE/scripts/smoke.py" ./clawgo-linux-amd64 "$GITHUB_REF_NAME"

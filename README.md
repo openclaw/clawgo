@@ -4,6 +4,19 @@
 
 Minimal headless node client for Raspberry Pi / Linux. Connects to the gateway bridge, handles pairing, streams `voice.transcript` events (stdin/FIFO), subscribes to chat, and can speak responses via local TTS.
 
+## Install on Linux
+
+Download `clawgo-linux.tar.gz` and `SHA256SUMS` from the same [GitHub release](https://github.com/openclaw/clawgo/releases). In a new directory with those two files, verify the download and install the binary for your system.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS &&
+  tar -xzf clawgo-linux.tar.gz clawgo-linux-arm64 &&
+  install -Dm755 clawgo-linux-arm64 "$HOME/.local/bin/clawgo"
+"$HOME/.local/bin/clawgo" --version
+```
+
+Use `clawgo-linux-arm64` for 64-bit Raspberry Pi OS. On x86-64 Linux, replace both occurrences with `clawgo-linux-amd64`. The `pair` and `run` commands advertise the installed client version by default. Pass `-version` to either command to override the advertised value.
+
 ## Build
 
 Requires Go 1.26 or newer. CI uses the preferred Go 1.27.5 toolchain from `go.mod`. Go downloads it automatically when toolchain switching is enabled and the installed toolchain is older.

@@ -30,6 +30,8 @@ import (
 	"github.com/grandcat/zeroconf"
 )
 
+const clientVersion = "0.1.0"
+
 type NodeState struct {
 	NodeID      string `json:"nodeId"`
 	Token       string `json:"token,omitempty"`
@@ -94,6 +96,8 @@ func main() {
 
 	cmd := os.Args[1]
 	switch cmd {
+	case "--version":
+		fmt.Println("clawgo", clientVersion)
 	case "pair":
 		cfg := parseFlags(cmd, os.Args[2:])
 		if err := runPair(cfg); err != nil {
@@ -112,6 +116,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: clawgo <pair|run> [flags]
+       clawgo --version
 
 Common flags:
   -bridge          Bridge host:port (default 127.0.0.1:18790)
@@ -119,7 +124,7 @@ Common flags:
   -node-id         Override node id (default derived from hostname)
   -display-name    Friendly display name (default hostname)
   -platform        Platform label (default linux)
-  -version         Client version string (default dev)
+  -version         Override the client version sent to the bridge
   -device-family   Device family (default raspi or linux)
   -model-identifier Model identifier override
   -caps            Comma-separated caps (default voiceWake)
@@ -161,7 +166,7 @@ func parseFlags(cmd string, args []string) NodeConfig {
 	nodeID := fs.String("node-id", "", "override node id")
 	displayName := fs.String("display-name", "", "display name")
 	platform := fs.String("platform", "linux", "platform label")
-	version := fs.String("version", "dev", "client version string")
+	version := fs.String("version", clientVersion, "client version string")
 	deviceFamily := fs.String("device-family", "", "device family")
 	modelIdentifier := fs.String("model-identifier", "", "model identifier")
 	caps := fs.String("caps", "voiceWake", "comma-separated caps")
