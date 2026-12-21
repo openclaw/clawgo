@@ -38,30 +38,35 @@ func (f *fakeTransport) SendProviderMessage(provider, to, message string) error 
 	return nil
 }
 
-func TestDefaultPolicyQuickAction(t *testing.T) {
-	transport := &fakeTransport{}
-	cfg := routing.Config{
-		QuickActions:     true,
-		DeliverChannel:   "telegram",
-		DeliverTo:        "123",
-		QuickPingMessage: "Ping.",
-	}
-	policy, err := New(cfg, transport, func(string, ...any) {})
-	if err != nil {
-		t.Fatalf("new policy: %v", err)
-	}
-	handled, err := policy.HandleTranscript(context.Background(), "hey razor ping me on telegram")
-	if err != nil {
-		t.Fatalf("handle: %v", err)
-	}
-	if !handled {
-		t.Fatalf("expected handled")
-	}
-	if len(transport.provider) != 1 {
-		t.Fatalf("expected provider message")
-	}
-	if len(transport.voice) != 0 || len(transport.agent) != 0 {
-		t.Fatalf("unexpected fallback sends")
+func TestTelegramQuickActionMatchesWholeWords(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		ping bool
+	}{
+		{"hey razor ping me on telegram", true},
+		{"PING, Telegram!", true},
+		{"telegram — ping me", true},
+		{"shopping on telegram", false},
+		{"ping the telegrammer", false},
+		{"typing in telegram", false},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			transport := &fakeTransport{}
+			policy, err := New(routing.Config{QuickActions: true, DeliverChannel: "telegram", DeliverTo: "123"}, transport, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if handled, err := policy.HandleTranscript(t.Context(), tc.text); err != nil || !handled || len(transport.agent) != 0 {
+				t.Fatalf("handled = %t, error = %v, agent calls = %v", handled, err, transport.agent)
+			}
+			if tc.ping {
+				if len(transport.provider) != 1 || transport.provider[0] != (call{provider: "telegram", to: "123", message: "Ping."}) || len(transport.voice) != 0 {
+					t.Fatal("expected only a Telegram ping")
+				}
+			} else if len(transport.provider) != 0 || len(transport.voice) != 1 || transport.voice[0].text != tc.text {
+				t.Fatal("expected only the original transcript")
+			}
+		})
 	}
 }
 

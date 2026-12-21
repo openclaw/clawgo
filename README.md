@@ -6,7 +6,7 @@ Minimal headless node client for Raspberry Pi / Linux. Connects to the gateway b
 
 ## Build
 
-Requires Go 1.26 or newer. The preferred toolchain in `go.mod` is Go 1.27.4, which Go downloads automatically when toolchain switching is enabled; CI uses the same version.
+Requires Go 1.26 or newer. CI uses the preferred Go 1.27.5 toolchain from `go.mod`. Go downloads it automatically when toolchain switching is enabled and the installed toolchain is older.
 
 ```bash
 cd clawgo
@@ -38,7 +38,7 @@ GOOS=linux GOARCH=arm64 go build -o /tmp/clawgo-linux-arm64 ./cmd/clawgo
 | `-deliver` | Deliver agent responses to a provider (requires channel + to). |
 | `-deliver-channel` | Delivery provider (telegram/whatsapp/signal/imessage). |
 | `-deliver-to` | Delivery destination id. |
-| `-quick-actions` | Enable built-in quick actions (default true). |
+| `-quick-actions` | Enable built-in quick actions (default true). A Telegram ping requires the words `ping` and `telegram`, in either order. |
 | `-ping-message` | Message used for telegram ping quick action. |
 | `-router` | Routing plugin name (default `default`). |
 
@@ -52,21 +52,21 @@ GOOS=linux GOARCH=arm64 go build -o /tmp/clawgo-linux-arm64 ./cmd/clawgo
 
 Approve via `clawdbot nodes approve <requestId>`.
 
-## Run (FIFO + TTS example)
+## Run with a FIFO and system speech
 
 ```bash
 mkfifo /tmp/voice.fifo
 # in one terminal
-tail -f /tmp/voice.fifo | ./clawgo run \
+./clawgo run \
   -bridge 100.88.46.29:18790 \
-  -stdin \
+  -stdin-file /tmp/voice.fifo \
   -chat-subscribe \
   -tts-engine system
 # elsewhere
 printf '%s\n' 'hey computer turn on the lights' > /tmp/voice.fifo
 ```
 
-Each line on the FIFO becomes a `voice.transcript`; chat responses from the outgoing session (`main` by default) are spoken via `espeak-ng`. Set `-chat-session-key` to subscribe to a different session explicitly.
+Clawgo reopens the FIFO when a writer disconnects. Use `-stdin` instead for piped input. By default, Clawgo sends each line as a `voice.transcript` and speaks replies from the outgoing session (`main`) via `espeak-ng`. Set `-chat-session-key` to listen to a different session.
 
 A bridge disconnect or node shutdown cancels pending and active speech. Custom TTS wrappers should use `exec` to run their speech command so cancellation reaches it. Set `-tts-system-timeout` to bound a hung speech command and let the next queued utterance start; choose a duration long enough for healthy speech. The default `0` leaves long utterances uninterrupted.
 
@@ -81,11 +81,9 @@ Spoken text is passed after `--` so leading dashes are treated as words. Custom 
 
 ## systemd example
 
-Minimal steps:
-
 1. Install the binary as `/home/pi/clawgo`.
-2. Create a wrapper script that keeps a FIFO (`/home/pi/.cache/clawdbot/voice.fifo`) open and pipes it into `clawgo run -stdin`.
-3. Create `/etc/systemd/system/clawgo.service` pointing to that wrapper.
+2. Create a FIFO owned by the service user at `/home/pi/.cache/clawdbot/voice.fifo`.
+3. In `/etc/systemd/system/clawgo.service`, run `/home/pi/clawgo run -stdin-file /home/pi/.cache/clawdbot/voice.fifo` as that user. Set `-bridge` if the gateway runs on another host.
 
 ## mDNS advertising
 
@@ -102,7 +100,7 @@ Override to `_clawdbot-bridge._tcp` if you intentionally want it to show up as a
 ```
 
 ## Notes
-- Node state (`nodeId` + token) lives in `~/.clawdbot/clawgo.json`.
+- Node state (`nodeId` and token) lives in `~/.clawdbot/clawgo.json`. A blank `-state` uses this default for both reading and saving.
 - Caps default to `voiceWake`; override via `-caps` if you expose more commands.
 - Set `bridge.bind: "tailnet"` on the gateway to restrict the bridge to Tailscale.
 - Brabble output is drained before its transcript stream closes; stderr diagnostics cannot block recognition when logging is disabled or a diagnostic line is oversized. Nonzero process exits are logged.

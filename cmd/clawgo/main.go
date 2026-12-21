@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -36,15 +37,13 @@ type NodeState struct {
 }
 
 type BridgeClient struct {
-	conn         net.Conn
-	mu           sync.Mutex
-	logf         func(string, ...any)
-	done         chan struct{}
-	frames       chan map[string]any
-	readErr      error // Read only after frames closes.
-	eventMu      sync.RWMutex
-	eventHandler func(string, string)
-	closeOnce    sync.Once
+	conn      net.Conn
+	mu        sync.Mutex
+	logf      func(string, ...any)
+	done      chan struct{}
+	frames    chan map[string]any
+	readErr   error // Read only after frames closes.
+	closeOnce sync.Once
 }
 
 type NodeConfig struct {
@@ -112,52 +111,53 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: clawgo <pair|run> [flags]")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "Common flags:")
-	fmt.Fprintln(os.Stderr, "  -bridge          Bridge host:port (default 127.0.0.1:18790)")
-	fmt.Fprintln(os.Stderr, "  -state           Path to node state JSON (default ~/.clawdbot/clawgo.json)")
-	fmt.Fprintln(os.Stderr, "  -node-id         Override node id (default derived from hostname)")
-	fmt.Fprintln(os.Stderr, "  -display-name    Friendly display name (default hostname)")
-	fmt.Fprintln(os.Stderr, "  -platform        Platform label (default linux)")
-	fmt.Fprintln(os.Stderr, "  -version         Client version string (default dev)")
-	fmt.Fprintln(os.Stderr, "  -device-family   Device family (default raspi or linux)")
-	fmt.Fprintln(os.Stderr, "  -model-identifier Model identifier override")
-	fmt.Fprintln(os.Stderr, "  -caps            Comma-separated caps (default voiceWake)")
-	fmt.Fprintln(os.Stderr, "  -commands        Comma-separated commands (default none)")
-	fmt.Fprintln(os.Stderr, "  -permissions     Comma-separated permission keys to advertise (true)")
-	fmt.Fprintln(os.Stderr, "  -pair-silent     Request silent pairing (if supported by gateway)")
-	fmt.Fprintln(os.Stderr, "  -session-key     Session key for voice.transcript (default main)")
-	fmt.Fprintln(os.Stderr, "  -chat-session-key Session key for chat.subscribe (default mirrors -session-key)")
-	fmt.Fprintln(os.Stderr, "  -chat-subscribe  Subscribe to chat stream for TTS (default true)")
-	fmt.Fprintln(os.Stderr, "  -agent-request   Send agent.request instead of voice.transcript")
-	fmt.Fprintln(os.Stderr, "  -deliver         Deliver agent response to a channel")
-	fmt.Fprintln(os.Stderr, "  -deliver-channel Channel for delivery (telegram|whatsapp|signal|imessage)")
-	fmt.Fprintln(os.Stderr, "  -deliver-to      Destination id (e.g. telegram chat id)")
-	fmt.Fprintln(os.Stderr, "  -tts-engine      TTS engine (system, none)")
-	fmt.Fprintln(os.Stderr, "  -tts-system-voice Voice id for system TTS (default en-us)")
-	fmt.Fprintln(os.Stderr, "  -tts-system-rate Speech rate for system TTS (default 180)")
-	fmt.Fprintln(os.Stderr, "  -tts-system-command Binary for system TTS (default espeak-ng)")
-	fmt.Fprintln(os.Stderr, "  -tts-system-timeout Optional deadline for one system TTS child (default 0, unlimited)")
-	fmt.Fprintln(os.Stderr, "  -stdin           Read stdin lines and send voice.transcript events")
-	fmt.Fprintln(os.Stderr, "  -stdin-file      Read lines from a file/FIFO instead of stdin")
-	fmt.Fprintln(os.Stderr, "  -ping-interval   Ping interval (default 30s)")
-	fmt.Fprintln(os.Stderr, "  -quick-actions   Enable built-in quick actions (default true)")
-	fmt.Fprintln(os.Stderr, "  -router          Routing plugin name (default default)")
-	fmt.Fprintln(os.Stderr, "  -stt-engine      STT engine (line, brabble)")
-	fmt.Fprintln(os.Stderr, "  -stt-command     STT command for brabble (default brabble)")
-	fmt.Fprintln(os.Stderr, "  -stt-args        STT args for brabble (space-separated)")
-	fmt.Fprintln(os.Stderr, "  -ping-message    Message used for telegram ping quick action (default \"Ping.\")")
-	fmt.Fprintln(os.Stderr, "  -mdns            Advertise mDNS presence (default true)")
-	fmt.Fprintln(os.Stderr, "  -mdns-service    mDNS service type (default _clawdbot-node._tcp)")
-	fmt.Fprintln(os.Stderr, "  -mdns-domain     mDNS domain (default local.)")
-	fmt.Fprintln(os.Stderr, "  -mdns-name       mDNS instance name override")
+	fmt.Fprintln(os.Stderr, `Usage: clawgo <pair|run> [flags]
+
+Common flags:
+  -bridge          Bridge host:port (default 127.0.0.1:18790)
+  -state           Path to node state JSON (default ~/.clawdbot/clawgo.json)
+  -node-id         Override node id (default derived from hostname)
+  -display-name    Friendly display name (default hostname)
+  -platform        Platform label (default linux)
+  -version         Client version string (default dev)
+  -device-family   Device family (default raspi or linux)
+  -model-identifier Model identifier override
+  -caps            Comma-separated caps (default voiceWake)
+  -commands        Comma-separated commands (default none)
+  -permissions     Comma-separated permission keys to advertise (true)
+  -pair-silent     Request silent pairing (if supported by gateway)
+  -session-key     Session key for voice.transcript (default main)
+  -chat-session-key Session key for chat.subscribe (default mirrors -session-key)
+  -chat-subscribe  Subscribe to chat stream for TTS (default true)
+  -agent-request   Send agent.request instead of voice.transcript
+  -deliver         Deliver agent response to a channel
+  -deliver-channel Channel for delivery (telegram|whatsapp|signal|imessage)
+  -deliver-to      Destination id (e.g. telegram chat id)
+  -tts-engine      TTS engine (system, none)
+  -tts-system-voice Voice id for system TTS (default en-us)
+  -tts-system-rate Speech rate for system TTS (default 180)
+  -tts-system-command Binary for system TTS (default espeak-ng)
+  -tts-system-timeout Optional deadline for one system TTS child (default 0, unlimited)
+  -stdin           Read stdin lines and send voice.transcript events
+  -stdin-file      Read lines from a file/FIFO instead of stdin
+  -ping-interval   Ping interval (default 30s)
+  -quick-actions   Enable built-in quick actions (default true)
+  -router          Routing plugin name (default default)
+  -stt-engine      STT engine (line, brabble)
+  -stt-command     STT command for brabble (default brabble)
+  -stt-args        STT args for brabble (space-separated)
+  -ping-message    Message used for telegram ping quick action (default "Ping.")
+  -mdns            Advertise mDNS presence (default true)
+  -mdns-service    mDNS service type (default _clawdbot-node._tcp)
+  -mdns-domain     mDNS domain (default local.)
+  -mdns-name       mDNS instance name override`)
 }
 
 func parseFlags(cmd string, args []string) NodeConfig {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	bridge := fs.String("bridge", "127.0.0.1:18790", "bridge host:port")
-	state := fs.String("state", defaultStatePath(), "path to node state JSON")
+	defaultPath := defaultStatePath()
+	state := fs.String("state", defaultPath, "path to node state JSON")
 	nodeID := fs.String("node-id", "", "override node id")
 	displayName := fs.String("display-name", "", "display name")
 	platform := fs.String("platform", "linux", "platform label")
@@ -197,17 +197,12 @@ func parseFlags(cmd string, args []string) NodeConfig {
 
 	family := strings.TrimSpace(*deviceFamily)
 	if family == "" {
-		if detected := detectDeviceFamily(); detected != "" {
-			family = detected
-		}
-	}
-	if family == "" {
-		family = "linux"
+		family = cmp.Or(detectDeviceFamily(), "linux")
 	}
 
 	cfg := NodeConfig{
 		BridgeAddr:       strings.TrimSpace(*bridge),
-		StatePath:        strings.TrimSpace(*state),
+		StatePath:        cmp.Or(strings.TrimSpace(*state), defaultPath),
 		NodeID:           strings.TrimSpace(*nodeID),
 		DisplayName:      strings.TrimSpace(*displayName),
 		Platform:         strings.TrimSpace(*platform),
@@ -258,13 +253,6 @@ func runPair(cfg NodeConfig) error {
 	if err != nil {
 		return err
 	}
-	if cfg.NodeID != "" {
-		state.NodeID = cfg.NodeID
-	}
-	if cfg.DisplayName != "" {
-		state.DisplayName = cfg.DisplayName
-	}
-
 	client, err := connectBridge(ctx, cfg.BridgeAddr)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -275,13 +263,16 @@ func runPair(cfg NodeConfig) error {
 	defer client.Close()
 
 	client.logf("connected to bridge %s", cfg.BridgeAddr)
+	return pair(ctx, client, cfg, state)
+}
+
+func pair(ctx context.Context, client *BridgeClient, cfg NodeConfig, state *NodeState) error {
 	if err := sendPairRequest(client, cfg, state); err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
 		return err
 	}
-
 	token, err := waitForPair(ctx, client)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -307,18 +298,8 @@ func runNode(cfg NodeConfig) error {
 	if err != nil {
 		return err
 	}
-	if cfg.NodeID != "" {
-		state.NodeID = cfg.NodeID
-	}
-	if cfg.DisplayName != "" {
-		state.DisplayName = cfg.DisplayName
-	}
-
 	var transcriptCh <-chan stt.Transcript
-	engineName := strings.TrimSpace(cfg.STTEngine)
-	if engineName == "" {
-		engineName = "line"
-	}
+	engineName := cmp.Or(cfg.STTEngine, "line")
 	switch engineName {
 	case "line":
 		if cfg.StdinMode || cfg.StdinPath != "" {
@@ -340,203 +321,115 @@ func runNode(cfg NodeConfig) error {
 			logf("stt: %s capture=%s", engine.Name(), capture.Name())
 		}
 	case "brabble":
-		cmd := strings.TrimSpace(cfg.STTCommand)
-		args := splitArgs(cfg.STTArgs)
-		engine := stt.NewBrabbleEngine(stt.BrabbleConfig{Command: cmd, Args: args}, logf)
-		var err error
+		engine := stt.NewBrabbleEngine(stt.BrabbleConfig{
+			Command: cfg.STTCommand,
+			Args:    strings.Fields(cfg.STTArgs),
+		}, logf)
 		transcriptCh, err = engine.Transcribe(ctx, nil, stt.Options{})
 		if err != nil {
 			return err
 		}
-		logf("stt: %s cmd=%s", engine.Name(), formatCommand(cmd, args))
+		logf("stt: %s cmd=%s", engine.Name(), engine)
 	default:
 		return fmt.Errorf("unknown stt engine: %s", engineName)
 	}
 
-	var mdnsCleanup func()
-	mdnsStarted := false
 	backoff := time.Second
-	var ttsQueue *TTSQueue
-	defer func() {
-		if ttsQueue != nil {
-			ttsQueue.Stop()
-		}
-	}()
-
-	for {
-		select {
-		case <-ctx.Done():
-			if mdnsCleanup != nil {
-				mdnsCleanup()
-			}
-			return nil
-		default:
-		}
-
+	mdnsStarted := false
+	for ctx.Err() == nil {
 		client, err := connectBridge(ctx, cfg.BridgeAddr)
 		if err != nil {
 			logf("bridge connect failed: %v", err)
-			if err := sleepContext(ctx, backoff); err != nil {
-				if mdnsCleanup != nil {
-					mdnsCleanup()
-				}
-				return nil
-			}
-			if backoff < 15*time.Second {
-				backoff *= 2
-				if backoff > 15*time.Second {
-					backoff = 15 * time.Second
+		} else {
+			backoff = time.Second
+			client.logf("connected to bridge %s", cfg.BridgeAddr)
+			if strings.TrimSpace(state.Token) == "" {
+				client.logf("no token found; requesting pairing")
+				if err := pair(ctx, client, cfg, state); err != nil || ctx.Err() != nil {
+					client.Close()
+					return err
 				}
 			}
-			continue
-		}
-		backoff = time.Second
-		client.logf("connected to bridge %s", cfg.BridgeAddr)
-
-		if strings.TrimSpace(state.Token) == "" {
-			client.logf("no token found; requesting pairing")
-			if err := sendPairRequest(client, cfg, state); err != nil {
+			if err := hello(ctx, client, cfg, state); err != nil {
 				client.Close()
 				if ctx.Err() != nil {
 					return nil
 				}
 				return err
 			}
-			token, err := waitForPair(ctx, client)
-			if err != nil {
-				client.Close()
-				if ctx.Err() != nil {
-					return nil
+			if cfg.MDNSEnabled && !mdnsStarted {
+				if cleanup := startMDNS(cfg, state, client.logf); cleanup != nil {
+					defer cleanup()
 				}
-				return err
+				mdnsStarted = true
 			}
-			state.Token = token
-			if err := saveState(cfg.StatePath, state); err != nil {
-				client.Close()
-				return err
-			}
-			client.logf("paired ok; token saved to %s", cfg.StatePath)
+			runSession(ctx, client, cfg, transcriptCh)
 		}
-
-		if err := sendHello(client, cfg, state); err != nil {
-			client.Close()
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		if err := waitForHello(ctx, client); err != nil {
-			client.Close()
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		if cfg.MDNSEnabled && !mdnsStarted {
-			mdnsCleanup = startMDNS(cfg, state, client.logf)
-			mdnsStarted = true
-		}
-
-		var chatHandler *ChatSubscriber
-		if cfg.ChatSubscribe {
-			sessionKey := strings.TrimSpace(cfg.ChatSessionKey)
-			engine, err := newNodeTTSEngine(cfg)
-			if err != nil {
-				client.logf("tts disabled: %v", err)
-				ttsQueue = replaceTTSQueue(ttsQueue, nil, client.logf)
-			} else if engine != nil && sessionKey != "" {
-				ttsQueue = replaceTTSQueue(ttsQueue, engine, client.logf)
-				chatHandler = newChatSubscriber(sessionKey, ttsQueue, client.logf)
-				if err := subscribeChat(client, sessionKey); err != nil {
-					client.logf("chat.subscribe failed: %v", err)
-				} else {
-					client.logf("chat.subscribe sessionKey=%s", sessionKey)
-				}
-			} else {
-				ttsQueue = replaceTTSQueue(ttsQueue, nil, client.logf)
-			}
-		}
-		if chatHandler != nil {
-			client.setEventHandler(func(evt, payload string) {
-				if evt == "chat" {
-					chatHandler.Handle(payload)
-				}
-			})
-		}
-
-		var router routing.Router
-		if transcriptCh != nil {
-			routerCfg := routing.Config{
-				SessionKey:       cfg.SessionKey,
-				AgentRequest:     cfg.AgentRequest,
-				Deliver:          cfg.Deliver,
-				DeliverChannel:   cfg.DeliverChannel,
-				DeliverTo:        cfg.DeliverTo,
-				QuickActions:     cfg.QuickActions,
-				QuickPingMessage: cfg.QuickPingMessage,
-			}
-			r, err := routing.New(cfg.RoutingPlugin, routerCfg, bridgeTransport{client: client}, client.logf)
-			if err != nil {
-				client.logf("router init failed: %v", err)
-			} else {
-				router = r
-			}
-		}
-		connCtx, connCancel := context.WithCancel(ctx)
-		if transcriptCh != nil {
-			go forwardTranscripts(connCtx, client, cfg, transcriptCh, router)
-		}
-		if cfg.PingInterval > 0 {
-			go pingLoop(connCtx, client, cfg.PingInterval)
-		}
-
-		for {
-			select {
-			case <-ctx.Done():
-				connCancel()
-				client.Close()
-				if mdnsCleanup != nil {
-					mdnsCleanup()
-				}
-				return nil
-			case frame, ok := <-client.frames:
-				if !ok {
-					client.logf("bridge error: %v", client.readErr)
-					connCancel()
-					client.Close()
-					goto reconnect
-				}
-				if frame == nil {
-					continue
-				}
-				if err := handleFrame(client, frame); err != nil {
-					client.logf("frame error: %v", err)
-					connCancel()
-					client.Close()
-					goto reconnect
-				}
-			}
-		}
-
-	reconnect:
-		ttsQueue.Stop()
-		ttsQueue = nil
-		if ctx.Err() != nil {
-			if mdnsCleanup != nil {
-				mdnsCleanup()
-			}
+		if sleepContext(ctx, backoff) != nil {
 			return nil
 		}
-		if err := sleepContext(ctx, backoff); err != nil {
-			if mdnsCleanup != nil {
-				mdnsCleanup()
+		backoff = min(2*backoff, 15*time.Second)
+	}
+	return nil
+}
+
+func hello(ctx context.Context, client *BridgeClient, cfg NodeConfig, state *NodeState) error {
+	if err := sendHello(client, cfg, state); err != nil {
+		return err
+	}
+	return waitForHello(ctx, client)
+}
+
+func runSession(ctx context.Context, client *BridgeClient, cfg NodeConfig, transcripts <-chan stt.Transcript) {
+	ctx, cancel := context.WithCancel(ctx)
+	var chat *ChatSubscriber
+	if cfg.ChatSubscribe {
+		engine, err := newNodeTTSEngine(cfg)
+		if err != nil {
+			client.logf("tts disabled: %v", err)
+		} else if engine != nil && cfg.ChatSessionKey != "" {
+			queue := newTTSQueue(engine, client.logf)
+			defer queue.Stop()
+			chat = newChatSubscriber(cfg.ChatSessionKey, queue, client.logf)
+			if err := client.sendEvent("chat.subscribe", map[string]any{"sessionKey": cfg.ChatSessionKey}); err != nil {
+				client.logf("chat.subscribe failed: %v", err)
+			} else {
+				client.logf("chat.subscribe sessionKey=%s", cfg.ChatSessionKey)
 			}
-			return nil
 		}
-		if backoff < 15*time.Second {
-			backoff *= 2
-			if backoff > 15*time.Second {
-				backoff = 15 * time.Second
+	}
+	defer client.Close()
+	defer cancel()
+	if transcripts != nil {
+		router, err := routing.New(cfg.RoutingPlugin, routing.Config{
+			SessionKey:       cfg.SessionKey,
+			AgentRequest:     cfg.AgentRequest,
+			Deliver:          cfg.Deliver,
+			DeliverChannel:   cfg.DeliverChannel,
+			DeliverTo:        cfg.DeliverTo,
+			QuickActions:     cfg.QuickActions,
+			QuickPingMessage: cfg.QuickPingMessage,
+		}, client, client.logf)
+		if err != nil {
+			client.logf("router init failed: %v", err)
+		}
+		go forwardTranscripts(ctx, client, cfg, transcripts, router)
+	}
+	if cfg.PingInterval > 0 {
+		go pingLoop(ctx, client, cfg.PingInterval)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case frame, ok := <-client.frames:
+			if !ok {
+				client.logf("bridge error: %v", client.readErr)
+				return
+			}
+			if err := handleFrame(client, frame, chat); err != nil {
+				client.logf("frame error: %v", err)
+				return
 			}
 		}
 	}
@@ -586,21 +479,6 @@ func (c *BridgeClient) sendFrame(frame any) error {
 	return err
 }
 
-func (c *BridgeClient) setEventHandler(fn func(string, string)) {
-	c.eventMu.Lock()
-	c.eventHandler = fn
-	c.eventMu.Unlock()
-}
-
-func (c *BridgeClient) dispatchEvent(evt, payload string) {
-	c.eventMu.RLock()
-	handler := c.eventHandler
-	c.eventMu.RUnlock()
-	if handler != nil {
-		handler(evt, payload)
-	}
-}
-
 func (c *BridgeClient) readLoop() {
 	defer close(c.frames)
 	c.readErr = io.EOF
@@ -627,9 +505,8 @@ func (c *BridgeClient) readLoop() {
 	}
 }
 
-func sendPairRequest(c *BridgeClient, cfg NodeConfig, state *NodeState) error {
-	frame := map[string]any{
-		"type":            "pair-request",
+func identityFrame(cfg NodeConfig, state *NodeState) map[string]any {
+	return map[string]any{
 		"nodeId":          state.NodeID,
 		"displayName":     state.DisplayName,
 		"platform":        cfg.Platform,
@@ -640,6 +517,11 @@ func sendPairRequest(c *BridgeClient, cfg NodeConfig, state *NodeState) error {
 		"commands":        cfg.Commands,
 		"permissions":     permissionsOrEmpty(cfg.Permissions),
 	}
+}
+
+func sendPairRequest(c *BridgeClient, cfg NodeConfig, state *NodeState) error {
+	frame := identityFrame(cfg, state)
+	frame["type"] = "pair-request"
 	if cfg.PairSilent {
 		frame["silent"] = true
 	}
@@ -647,101 +529,62 @@ func sendPairRequest(c *BridgeClient, cfg NodeConfig, state *NodeState) error {
 }
 
 func sendHello(c *BridgeClient, cfg NodeConfig, state *NodeState) error {
-	frame := map[string]any{
-		"type":            "hello",
-		"nodeId":          state.NodeID,
-		"displayName":     state.DisplayName,
-		"token":           state.Token,
-		"platform":        cfg.Platform,
-		"version":         cfg.Version,
-		"deviceFamily":    cfg.DeviceFamily,
-		"modelIdentifier": cfg.ModelIdentifier,
-		"caps":            cfg.Caps,
-		"commands":        cfg.Commands,
-		"permissions":     permissionsOrEmpty(cfg.Permissions),
-	}
+	frame := identityFrame(cfg, state)
+	frame["type"] = "hello"
+	frame["token"] = state.Token
 	return c.sendFrame(frame)
 }
 
-func subscribeChat(c *BridgeClient, sessionKey string) error {
-	if strings.TrimSpace(sessionKey) == "" {
-		return nil
+func waitForReply(ctx context.Context, c *BridgeClient, kind string, timeout time.Duration, timeoutMessage string) (map[string]any, error) {
+	deadline := time.After(timeout)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline:
+			return nil, errors.New(timeoutMessage)
+		case frame, ok := <-c.frames:
+			if !ok {
+				return nil, c.readErr
+			}
+			if err := handleFrame(c, frame, nil); err != nil {
+				return nil, err
+			}
+			if frameString(frame, "type") == kind {
+				return frame, nil
+			}
+		}
 	}
-	payload, err := json.Marshal(map[string]string{"sessionKey": sessionKey})
-	if err != nil {
-		return err
-	}
-	return c.sendFrame(map[string]any{
-		"type":        "event",
-		"event":       "chat.subscribe",
-		"payloadJSON": string(payload),
-	})
 }
 
 func waitForPair(ctx context.Context, c *BridgeClient) (string, error) {
-	deadline := time.After(6 * time.Minute)
-	for {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-deadline:
-			return "", errors.New("pairing timeout")
-		case frame, ok := <-c.frames:
-			if !ok {
-				return "", c.readErr
-			}
-			if frame == nil {
-				continue
-			}
-			if err := handleFrame(c, frame); err != nil {
-				return "", err
-			}
-			if frameType(frame) == "pair-ok" {
-				token := frameString(frame, "token")
-				if token == "" {
-					return "", errors.New("pair-ok missing token")
-				}
-				return token, nil
-			}
-		}
+	frame, err := waitForReply(ctx, c, "pair-ok", 6*time.Minute, "pairing timeout")
+	if err != nil {
+		return "", err
 	}
+	token := frameString(frame, "token")
+	if token == "" {
+		return "", errors.New("pair-ok missing token")
+	}
+	return token, nil
 }
 
 func waitForHello(ctx context.Context, c *BridgeClient) error {
-	deadline := time.After(30 * time.Second)
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline:
-			return errors.New("hello timeout")
-		case frame, ok := <-c.frames:
-			if !ok {
-				return c.readErr
-			}
-			if frame == nil {
-				continue
-			}
-			if err := handleFrame(c, frame); err != nil {
-				return err
-			}
-			if frameType(frame) == "hello-ok" {
-				serverName := frameString(frame, "serverName")
-				canvasHost := frameString(frame, "canvasHostUrl")
-				if serverName != "" {
-					c.logf("hello ok (server=%s)", serverName)
-				}
-				if canvasHost != "" {
-					c.logf("canvas host: %s", canvasHost)
-				}
-				return nil
-			}
-		}
+	frame, err := waitForReply(ctx, c, "hello-ok", 30*time.Second, "hello timeout")
+	if err != nil {
+		return err
 	}
+	if server := frameString(frame, "serverName"); server != "" {
+		c.logf("hello ok (server=%s)", server)
+	}
+	if canvas := frameString(frame, "canvasHostUrl"); canvas != "" {
+		c.logf("canvas host: %s", canvas)
+	}
+	return nil
 }
 
-func handleFrame(c *BridgeClient, frame map[string]any) error {
-	switch frameType(frame) {
+func handleFrame(c *BridgeClient, frame map[string]any, chat *ChatSubscriber) error {
+	switch frameString(frame, "type") {
 	case "ping":
 		id := frameString(frame, "id")
 		if id != "" {
@@ -784,7 +627,9 @@ func handleFrame(c *BridgeClient, frame map[string]any) error {
 		if evt != "" {
 			payload := frameString(frame, "payloadJSON")
 			c.logf("event: %s", evt)
-			c.dispatchEvent(evt, payload)
+			if evt == "chat" && chat != nil {
+				chat.Handle(payload)
+			}
 		}
 	}
 	return nil
@@ -814,92 +659,55 @@ func forwardTranscripts(ctx context.Context, c *BridgeClient, cfg NodeConfig, in
 				}
 			}
 			if cfg.AgentRequest {
-				if err := sendAgentRequest(c, cfg, text); err != nil {
+				if err := c.SendAgentRequest(cfg.SessionKey, text, cfg.Deliver, cfg.DeliverChannel, cfg.DeliverTo); err != nil {
 					c.logf("agent request error: %v", err)
 				}
 				continue
 			}
-			if err := sendVoiceTranscript(c, cfg, text); err != nil {
+			if err := c.SendVoiceTranscript(cfg.SessionKey, text); err != nil {
 				c.logf("voice transcript error: %v", err)
 			}
 		}
 	}
 }
 
-// bridgeTransport adapts the BridgeClient to the routing.Transport interface.
-type bridgeTransport struct {
-	client *BridgeClient
-}
-
-func (t bridgeTransport) SendVoiceTranscript(sessionKey, text string) error {
-	return sendVoiceTranscript(t.client, NodeConfig{SessionKey: sessionKey}, text)
-}
-
-func (t bridgeTransport) SendAgentRequest(sessionKey, text string, deliver bool, channel, to string) error {
-	cfg := NodeConfig{SessionKey: sessionKey, Deliver: deliver, DeliverChannel: channel, DeliverTo: to}
-	return sendAgentRequest(t.client, cfg, text)
-}
-
-func (t bridgeTransport) SendProviderMessage(provider, to, message string) error {
-	return sendProviderMessage(t.client, provider, to, message)
-}
-
-func sendVoiceTranscript(c *BridgeClient, cfg NodeConfig, text string) error {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil
-	}
-	payload := map[string]any{"text": text}
-	if cfg.SessionKey != "" {
-		payload["sessionKey"] = cfg.SessionKey
-	}
-	payloadJSON, err := json.Marshal(payload)
+func (c *BridgeClient) sendEvent(event string, payload map[string]any) error {
+	data, err := json.Marshal(payload)
 	if err != nil {
-		c.logf("voice payload error: %v", err)
 		return err
 	}
-	return c.sendFrame(map[string]any{
-		"type":        "event",
-		"event":       "voice.transcript",
-		"payloadJSON": string(payloadJSON),
-	})
+	return c.sendFrame(map[string]any{"type": "event", "event": event, "payloadJSON": string(data)})
 }
 
-func sendAgentRequest(c *BridgeClient, cfg NodeConfig, text string) error {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil
+func (c *BridgeClient) SendVoiceTranscript(sessionKey, text string) error {
+	payload := map[string]any{"text": text}
+	if sessionKey != "" {
+		payload["sessionKey"] = sessionKey
 	}
+	return c.sendEvent("voice.transcript", payload)
+}
+
+func (c *BridgeClient) SendAgentRequest(sessionKey, text string, deliver bool, channel, to string) error {
 	payload := map[string]any{"message": text}
-	if cfg.SessionKey != "" {
-		payload["sessionKey"] = cfg.SessionKey
+	if sessionKey != "" {
+		payload["sessionKey"] = sessionKey
 	}
-	if cfg.Deliver && cfg.DeliverChannel != "" {
+	if deliver && channel != "" {
 		payload["deliver"] = true
-		payload["channel"] = cfg.DeliverChannel
-		if cfg.DeliverTo != "" {
-			payload["to"] = cfg.DeliverTo
+		payload["channel"] = channel
+		if to != "" {
+			payload["to"] = to
 		}
 	}
-	payloadJSON, err := json.Marshal(payload)
-	if err != nil {
-		c.logf("agent payload error: %v", err)
-		return err
-	}
-	return c.sendFrame(map[string]any{
-		"type":        "event",
-		"event":       "agent.request",
-		"payloadJSON": string(payloadJSON),
-	})
+	return c.sendEvent("agent.request", payload)
 }
 
-func sendProviderMessage(c *BridgeClient, provider, to, message string) error {
-	idem := randomID(12)
+func (c *BridgeClient) SendProviderMessage(provider, to, message string) error {
 	payload := map[string]any{
 		"to":             to,
 		"message":        message,
 		"provider":       provider,
-		"idempotencyKey": idem,
+		"idempotencyKey": randomID(12),
 	}
 	paramsJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -941,9 +749,6 @@ type TTSQueue struct {
 }
 
 func newTTSQueue(engine TTSEngine, logf func(string, ...any)) *TTSQueue {
-	if engine == nil {
-		return nil
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	q := &TTSQueue{
 		engine: engine,
@@ -957,13 +762,6 @@ func newTTSQueue(engine TTSEngine, logf func(string, ...any)) *TTSQueue {
 	return q
 }
 
-func replaceTTSQueue(prev *TTSQueue, engine TTSEngine, logf func(string, ...any)) *TTSQueue {
-	if prev != nil {
-		prev.Stop()
-	}
-	return newTTSQueue(engine, logf)
-}
-
 func (q *TTSQueue) loop() {
 	defer close(q.done)
 	for {
@@ -971,10 +769,8 @@ func (q *TTSQueue) loop() {
 		case <-q.ctx.Done():
 			return
 		case text := <-q.queue:
-			select {
-			case <-q.ctx.Done():
+			if q.ctx.Err() != nil {
 				return
-			default:
 			}
 			if err := q.engine.Speak(q.ctx, text); err != nil {
 				q.logf("tts error: %v", err)
@@ -984,9 +780,6 @@ func (q *TTSQueue) loop() {
 }
 
 func (q *TTSQueue) Stop() {
-	if q == nil {
-		return
-	}
 	q.cancel()
 	<-q.done
 }
@@ -1036,13 +829,12 @@ func (s *systemTTSEngine) Speak(ctx context.Context, text string) error {
 		args = append(args, "-s", strconv.Itoa(s.rate))
 	}
 	args = append(args, "--", trimmed)
-	speakCtx := ctx
-	cancel := func() {}
 	if s.timeout > 0 {
-		speakCtx, cancel = context.WithTimeout(ctx, s.timeout)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.timeout)
+		defer cancel()
 	}
-	defer cancel()
-	cmd := exec.CommandContext(speakCtx, s.command, args...)
+	cmd := exec.CommandContext(ctx, s.command, args...)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
@@ -1064,7 +856,6 @@ type ChatSubscriber struct {
 	sessionKey string
 	tts        *TTSQueue
 	logf       func(string, ...any)
-	mu         sync.Mutex
 	buffers    map[string]*strings.Builder
 }
 
@@ -1077,6 +868,7 @@ func newChatSubscriber(sessionKey string, tts *TTSQueue, logf func(string, ...an
 	}
 }
 
+// The session loop delivers chat events in order and owns the buffers.
 func (c *ChatSubscriber) Handle(payloadJSON string) {
 	if strings.TrimSpace(payloadJSON) == "" {
 		return
@@ -1086,70 +878,32 @@ func (c *ChatSubscriber) Handle(payloadJSON string) {
 		c.logf("chat payload decode failed: %v", err)
 		return
 	}
-	if c.sessionKey != "" && payload.SessionKey != "" && payload.SessionKey != c.sessionKey {
+	if payload.SessionKey != "" && payload.SessionKey != c.sessionKey {
 		return
 	}
+	text := payload.text()
 	switch payload.State {
 	case "delta":
-		if text := payload.text(); text != "" {
-			c.append(payload.RunID, text)
-		}
-	case "final":
-		text := payload.text()
 		if text == "" {
-			text = c.consume(payload.RunID)
-		} else {
-			c.clear(payload.RunID)
+			return
 		}
-		c.speak(text)
-	case "error":
-		c.clear(payload.RunID)
-	default:
-		if text := payload.text(); text != "" {
-			c.speak(text)
+		buf := c.buffers[payload.RunID]
+		if buf == nil {
+			buf = &strings.Builder{}
+			c.buffers[payload.RunID] = buf
 		}
-	}
-}
-
-func (c *ChatSubscriber) append(runID, text string) {
-	clean := strings.TrimSpace(text)
-	if clean == "" {
+		if buf.Len() > 0 {
+			buf.WriteByte(' ')
+		}
+		buf.WriteString(text)
 		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	buf := c.buffers[runID]
-	if buf == nil {
-		buf = &strings.Builder{}
-		c.buffers[runID] = buf
-	}
-	if buf.Len() > 0 {
-		buf.WriteString(" ")
-	}
-	buf.WriteString(clean)
-}
-
-func (c *ChatSubscriber) consume(runID string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	buf := c.buffers[runID]
-	if buf == nil {
-		return ""
-	}
-	text := buf.String()
-	delete(c.buffers, runID)
-	return strings.TrimSpace(text)
-}
-
-func (c *ChatSubscriber) clear(runID string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.buffers, runID)
-}
-
-func (c *ChatSubscriber) speak(text string) {
-	text = strings.TrimSpace(text)
-	if text == "" || c.tts == nil {
+	case "final":
+		if buf := c.buffers[payload.RunID]; text == "" && buf != nil {
+			text = buf.String()
+		}
+		delete(c.buffers, payload.RunID)
+	case "error":
+		delete(c.buffers, payload.RunID)
 		return
 	}
 	c.tts.Speak(text)
@@ -1178,21 +932,19 @@ func (p *chatPayload) text() string {
 	}
 	var b strings.Builder
 	for _, part := range p.Message.Content {
-		if strings.TrimSpace(part.Text) == "" {
+		text := strings.TrimSpace(part.Text)
+		if text == "" {
 			continue
 		}
 		if b.Len() > 0 {
 			b.WriteString(" ")
 		}
-		b.WriteString(strings.TrimSpace(part.Text))
+		b.WriteString(text)
 	}
-	return strings.TrimSpace(b.String())
+	return b.String()
 }
 
 func startMDNS(cfg NodeConfig, state *NodeState, logf func(string, ...any)) func() {
-	if !cfg.MDNSEnabled {
-		return nil
-	}
 	service := strings.TrimSpace(cfg.MDNSService)
 	if service == "" {
 		service = "_clawdbot-node._tcp"
@@ -1212,19 +964,10 @@ func startMDNS(cfg NodeConfig, state *NodeState, logf func(string, ...any)) func
 		name = fmt.Sprintf("%s (Clawdbot)", name)
 	}
 	displayName := prettifyInstanceName(name)
-	hostLabel := strings.TrimSpace(defaultDisplayName())
-	hostLabel = strings.TrimSuffix(hostLabel, ".local")
-	if strings.Contains(hostLabel, ".") {
-		parts := strings.Split(hostLabel, ".")
-		if len(parts) > 0 {
-			hostLabel = parts[0]
-		}
-	}
-	if hostLabel == "" {
-		hostLabel = "clawgo"
-	}
+	hostLabel, _, _ := strings.Cut(strings.TrimSpace(defaultDisplayName()), ".")
+	hostLabel = cmp.Or(hostLabel, "clawgo")
 	bridgeHost, bridgePort := parseBridgeAddr(cfg.BridgeAddr)
-	txt := []string{fmt.Sprintf("role=%s", "node"), fmt.Sprintf("displayName=%s", displayName), fmt.Sprintf("lanHost=%s.local", hostLabel), fmt.Sprintf("nodeId=%s", state.NodeID), "transport=node"}
+	txt := []string{"role=node", fmt.Sprintf("displayName=%s", displayName), fmt.Sprintf("lanHost=%s.local", hostLabel), fmt.Sprintf("nodeId=%s", state.NodeID), "transport=node"}
 	if bridgeHost != "" {
 		txt = append(txt, fmt.Sprintf("bridgeHost=%s", bridgeHost))
 	}
@@ -1288,35 +1031,31 @@ func defaultStatePath() string {
 }
 
 func loadOrInitState(cfg NodeConfig) (*NodeState, error) {
-	path := cfg.StatePath
-	if path == "" {
-		path = defaultStatePath()
+	var st NodeState
+	data, err := os.ReadFile(cfg.StatePath)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return nil, err
 	}
-	data, err := os.ReadFile(path)
-	if err == nil {
-		var st NodeState
+	if !missing {
 		if err := json.Unmarshal(data, &st); err != nil {
 			return nil, err
 		}
-		if st.NodeID == "" {
-			st.NodeID = deriveNodeID()
+	}
+	if st.NodeID == "" {
+		st.NodeID = deriveNodeID()
+	}
+	if st.DisplayName == "" {
+		st.DisplayName = defaultDisplayName()
+	}
+	if missing {
+		if err := saveState(cfg.StatePath, &st); err != nil {
+			return nil, err
 		}
-		if st.DisplayName == "" {
-			st.DisplayName = defaultDisplayName()
-		}
-		return &st, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	st := &NodeState{
-		NodeID:      deriveNodeID(),
-		DisplayName: defaultDisplayName(),
-	}
-	if err := saveState(path, st); err != nil {
-		return nil, err
-	}
-	return st, nil
+	st.NodeID = cmp.Or(cfg.NodeID, st.NodeID)
+	st.DisplayName = cmp.Or(cfg.DisplayName, st.DisplayName)
+	return &st, nil
 }
 
 func saveState(path string, st *NodeState) error {
@@ -1362,57 +1101,19 @@ func machineID() string {
 }
 
 func sanitizeID(input string) string {
-	input = strings.ToLower(strings.TrimSpace(input))
-	if input == "" {
-		return "node"
-	}
-	var b strings.Builder
-	for _, r := range input {
-		if (r >= 97 && r <= 122) || (r >= 48 && r <= 57) {
-			b.WriteRune(r)
-			continue
+	id := strings.Map(func(r rune) rune {
+		if ('a' <= r && r <= 'z') || ('0' <= r && r <= '9') {
+			return r
 		}
-		if r == 45 || r == 95 {
-			b.WriteRune(45)
-			continue
-		}
-		b.WriteRune(45)
-	}
-	out := strings.Trim(b.String(), "-")
-	if out == "" {
-		return "node"
-	}
-	return out
+		return '-'
+	}, strings.ToLower(input))
+	return cmp.Or(strings.Trim(id, "-"), "node")
 }
 
 func randomID(n int) string {
-	if n <= 0 {
-		n = 6
-	}
 	buf := make([]byte, n)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
+	rand.Read(buf)
 	return hex.EncodeToString(buf)
-}
-
-func splitArgs(input string) []string {
-	fields := strings.Fields(strings.TrimSpace(input))
-	if len(fields) == 0 {
-		return nil
-	}
-	return fields
-}
-
-func formatCommand(cmd string, args []string) string {
-	cmd = strings.TrimSpace(cmd)
-	if cmd == "" {
-		cmd = "brabble"
-	}
-	if len(args) == 0 {
-		return cmd
-	}
-	return fmt.Sprintf("%s %s", cmd, strings.Join(args, " "))
 }
 
 func splitCSV(value string) []string {
@@ -1441,9 +1142,6 @@ func permissionsOrEmpty(perms map[string]bool) map[string]bool {
 
 func permissionsFromString(value string) map[string]bool {
 	items := splitCSV(value)
-	if len(items) == 0 {
-		return map[string]bool{}
-	}
 	out := make(map[string]bool, len(items))
 	for _, item := range items {
 		out[item] = true
@@ -1464,32 +1162,15 @@ func prettifyInstanceName(name string) string {
 	return normalized
 }
 
-func frameType(frame map[string]any) string {
-	if frame == nil {
-		return ""
-	}
-	if v, ok := frame["type"]; ok {
-		if s, ok := v.(string); ok {
-			return s
-		}
-		return fmt.Sprint(v)
-	}
-	return ""
-}
-
 func frameString(frame map[string]any, key string) string {
-	if frame == nil {
+	value := frame[key]
+	if value == nil {
 		return ""
 	}
-	if v, ok := frame[key]; ok {
-		if s, ok := v.(string); ok {
-			return s
-		}
-		if v != nil {
-			return fmt.Sprint(v)
-		}
+	if s, ok := value.(string); ok {
+		return s
 	}
-	return ""
+	return fmt.Sprint(value)
 }
 
 func fatal(err error) {
