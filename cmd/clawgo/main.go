@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -207,7 +208,7 @@ func parseFlags(cmd string, args []string) NodeConfig {
 
 	cfg := NodeConfig{
 		BridgeAddr:       strings.TrimSpace(*bridge),
-		StatePath:        strings.TrimSpace(*state),
+		StatePath:        cmp.Or(strings.TrimSpace(*state), defaultStatePath()),
 		NodeID:           strings.TrimSpace(*nodeID),
 		DisplayName:      strings.TrimSpace(*displayName),
 		Platform:         strings.TrimSpace(*platform),
@@ -1289,9 +1290,6 @@ func defaultStatePath() string {
 
 func loadOrInitState(cfg NodeConfig) (*NodeState, error) {
 	path := cfg.StatePath
-	if path == "" {
-		path = defaultStatePath()
-	}
 	data, err := os.ReadFile(path)
 	if err == nil {
 		var st NodeState

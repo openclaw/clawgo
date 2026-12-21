@@ -38,7 +38,7 @@ GOOS=linux GOARCH=arm64 go build -o /tmp/clawgo-linux-arm64 ./cmd/clawgo
 | `-deliver` | Deliver agent responses to a provider (requires channel + to). |
 | `-deliver-channel` | Delivery provider (telegram/whatsapp/signal/imessage). |
 | `-deliver-to` | Delivery destination id. |
-| `-quick-actions` | Enable built-in quick actions (default true). |
+| `-quick-actions` | Enable built-in quick actions (default true). A Telegram ping requires the words `ping` and `telegram`, in either order. |
 | `-ping-message` | Message used for telegram ping quick action. |
 | `-router` | Routing plugin name (default `default`). |
 
@@ -102,7 +102,7 @@ Override to `_clawdbot-bridge._tcp` if you intentionally want it to show up as a
 ```
 
 ## Notes
-- Node state (`nodeId` + token) lives in `~/.clawdbot/clawgo.json`.
+- Node state (`nodeId` and token) lives in `~/.clawdbot/clawgo.json`. A blank `-state` uses this default for both reading and saving.
 - Caps default to `voiceWake`; override via `-caps` if you expose more commands.
 - Set `bridge.bind: "tailnet"` on the gateway to restrict the bridge to Tailscale.
 - Brabble output is drained before its transcript stream closes; stderr diagnostics cannot block recognition when logging is disabled or a diagnostic line is oversized. Nonzero process exits are logged.

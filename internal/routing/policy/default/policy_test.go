@@ -65,6 +65,37 @@ func TestDefaultPolicyQuickAction(t *testing.T) {
 	}
 }
 
+func TestTelegramQuickActionMatchesWholeWords(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		ping bool
+	}{
+		{"PING, Telegram!", true},
+		{"telegram — ping me", true},
+		{"shopping on telegram", false},
+		{"ping the telegrammer", false},
+		{"typing in telegram", false},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			transport := &fakeTransport{}
+			policy, err := New(routing.Config{QuickActions: true, DeliverChannel: "telegram", DeliverTo: "123"}, transport, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := policy.HandleTranscript(t.Context(), tc.text); err != nil {
+				t.Fatal(err)
+			}
+			if tc.ping {
+				if len(transport.provider) != 1 || len(transport.voice) != 0 {
+					t.Fatal("expected only a Telegram ping")
+				}
+			} else if len(transport.provider) != 0 || len(transport.voice) != 1 || transport.voice[0].text != tc.text {
+				t.Fatal("expected only the original transcript")
+			}
+		})
+	}
+}
+
 func TestDefaultPolicyAgentRequest(t *testing.T) {
 	transport := &fakeTransport{}
 	cfg := routing.Config{
