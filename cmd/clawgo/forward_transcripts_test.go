@@ -33,7 +33,7 @@ func TestForwardTranscriptsSkipsPartials(t *testing.T) {
 			var router routing.Router
 			if tc.router {
 				var err error
-				router, err = routing.New("default", routing.Config{SessionKey: cfg.SessionKey, AgentRequest: tc.agent, QuickActions: tc.quick, DeliverChannel: "telegram", DeliverTo: "synthetic-destination"}, bridgeTransport{client: client}, nil)
+				router, err = routing.New("default", routing.Config{SessionKey: cfg.SessionKey, AgentRequest: tc.agent, QuickActions: tc.quick, DeliverChannel: "telegram", DeliverTo: "synthetic-destination"}, client, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
