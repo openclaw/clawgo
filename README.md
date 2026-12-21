@@ -6,7 +6,7 @@ Minimal headless node client for Raspberry Pi / Linux. Connects to the gateway b
 
 ## Build
 
-Requires Go 1.26 or newer. The preferred toolchain in `go.mod` is Go 1.27.4, which Go downloads automatically when toolchain switching is enabled; CI uses the same version.
+Requires Go 1.26 or newer. CI uses the preferred Go 1.27.5 toolchain from `go.mod`. Go downloads it automatically when toolchain switching is enabled and the installed toolchain is older.
 
 ```bash
 cd clawgo
