@@ -55,6 +55,8 @@ GOOS=linux GOARCH=arm64 go build -o /tmp/clawgo-linux-arm64 ./cmd/clawgo
 | `-ping-message` | Message used for telegram ping quick action. |
 | `-router` | Routing plugin name (default `default`). |
 
+Omit optional target flags to use their defaults. Both commands reject blank session keys, delivery targets, input paths, node identity, discovery and engine settings before opening state or connecting. A blank `-state` still selects the default state file. For values that look like flags, use `-stdin-file=-example` or the equivalent `-flag=value` syntax. Negative numeric IDs work with either syntax. With `-deliver`, supply both `-deliver-channel` and `-deliver-to`.
+
 ## Pair
 
 ```bash
