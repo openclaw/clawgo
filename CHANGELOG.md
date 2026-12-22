@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Reject blank routing, input and node options before pairing or sending, require both delivery targets, and exit successfully for top-level `--help`.
+## 0.1.1 - 2026-12-22
 
+**Highlights:** Clawgo now stops when a blank option could switch input to stdin or send a transcript to the wrong session.
+
+- Reject blank routing, input and node options before pairing or sending, require both delivery targets, and exit successfully for top-level `--help`.
 - Wait seven days before Dependabot proposes new Go module and GitHub Actions versions.
 
 ## 0.1.0 - 2026-12-21
