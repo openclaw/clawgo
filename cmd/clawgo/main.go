@@ -44,7 +44,7 @@ type BridgeClient struct {
 	logf      func(string, ...any)
 	done      chan struct{}
 	frames    chan map[string]any
-	readErr   error // Read only after frames closes.
+	readErr   error
 	closeOnce sync.Once
 }
 
@@ -714,7 +714,7 @@ func forwardTranscripts(ctx context.Context, c *BridgeClient, cfg NodeConfig, in
 				return
 			}
 			text := strings.TrimSpace(tr.Text)
-			// The bridge treats every transcript as a complete utterance.
+
 			if !tr.Final || text == "" {
 				continue
 			}
