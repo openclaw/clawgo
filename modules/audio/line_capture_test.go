@@ -148,6 +148,5 @@ func TestLineCapturePathDoesNotReplayUnchangedFile(t *testing.T) {
 	case frame := <-frames:
 		t.Fatalf("unexpected duplicate frame from unchanged file: %q", string(frame.Data))
 	case <-time.After(400 * time.Millisecond):
-		// pass: no replay for unchanged file
 	}
 }

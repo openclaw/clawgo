@@ -69,7 +69,7 @@ func (e *BrabbleEngine) Transcribe(ctx context.Context, _ <-chan audio.Frame, _ 
 			cancel()
 		}
 		<-stderrDone
-		// Wait closes the pipes, so both readers must finish first.
+
 		if err := cmd.Wait(); err != nil && ctx.Err() == nil && e.logf != nil {
 			e.logf("brabble exited: %v", err)
 		}
@@ -122,7 +122,7 @@ func (e *BrabbleEngine) logLines(ctx context.Context, r io.Reader) {
 	}
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
 		e.logf("brabble stderr read error: %v", err)
-		// Keep draining even when a diagnostic exceeds the line limit.
+
 		_, _ = io.Copy(io.Discard, r)
 	}
 }
