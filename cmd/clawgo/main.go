@@ -30,7 +30,7 @@ import (
 	"github.com/grandcat/zeroconf"
 )
 
-const clientVersion = "0.1.0"
+const clientVersion = "0.1.1"
 
 type NodeState struct {
 	NodeID      string `json:"nodeId"`
