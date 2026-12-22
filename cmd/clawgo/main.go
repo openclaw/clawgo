@@ -284,7 +284,9 @@ func validateTargets(fs *flag.FlagSet, args []string) error {
 		if f == nil || !strings.HasPrefix(args[i], "-") {
 			break // Let flag.Parse handle help, unknown flags and positional arguments.
 		}
-		if _, ok := f.Value.(flag.Getter).Get().(string); !ok {
+		// Only booleans never take a separate argument.
+		kind := f.Value.(flag.Getter).Get()
+		if _, ok := kind.(bool); ok {
 			continue
 		}
 		if !inline {
@@ -293,6 +295,9 @@ func validateTargets(fs *flag.FlagSet, args []string) error {
 				return fmt.Errorf("-%s requires a value", name)
 			}
 			value = args[i]
+		}
+		if _, ok := kind.(string); !ok {
+			continue
 		}
 		freeText := name == "stt-args" || name == "ping-message"
 		if !freeText && name != "state" && strings.TrimSpace(value) == "" {

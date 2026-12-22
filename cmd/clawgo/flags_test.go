@@ -58,6 +58,17 @@ func TestScopeFlags(t *testing.T) {
 	}
 }
 
+func TestScopeAfterTypedFlags(t *testing.T) {
+	for _, prefix := range [][]string{{"-ping-interval", "5s"}, {"-tts-system-timeout", "1m"}, {"-tts-system-rate", "120"}, {"-stdin"}, {"-mdns=false"}} {
+		for _, target := range [][]string{{"-session-key", ""}, {"-stdin-file", "--stdin"}} {
+			args := append(prefix, target...)
+			if _, err := parseFlags("run", args); err == nil || !strings.Contains(err.Error(), target[0]) {
+				t.Errorf("%q: want target error, got %v", args, err)
+			}
+		}
+	}
+}
+
 func TestFreeTextCannotSwallowTargets(t *testing.T) {
 	for _, option := range []string{"-ping-message", "-stt-args"} {
 		if _, err := parseFlags("run", []string{option, "--session-key="}); err == nil {
