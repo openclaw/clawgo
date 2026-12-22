@@ -98,14 +98,23 @@ func main() {
 	switch cmd {
 	case "--version":
 		fmt.Println("clawgo", clientVersion)
-	case "pair":
-		cfg := parseFlags(cmd, os.Args[2:])
-		if err := runPair(cfg); err != nil {
-			fatal(err)
+	case "-h", "--help":
+		usage()
+	case "pair", "run":
+		cfg, err := parseFlags(cmd, os.Args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
 		}
-	case "run":
-		cfg := parseFlags(cmd, os.Args[2:])
-		if err := runNode(cfg); err != nil {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		if cmd == "pair" {
+			err = runPair(cfg)
+		} else {
+			err = runNode(cfg)
+		}
+		if err != nil {
 			fatal(err)
 		}
 	default:
@@ -158,8 +167,9 @@ Common flags:
   -mdns-name       mDNS instance name override`)
 }
 
-func parseFlags(cmd string, args []string) NodeConfig {
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+func parseFlags(cmd string, args []string) (NodeConfig, error) {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	bridge := fs.String("bridge", "127.0.0.1:18790", "bridge host:port")
 	defaultPath := defaultStatePath()
 	state := fs.String("state", defaultPath, "path to node state JSON")
@@ -198,7 +208,22 @@ func parseFlags(cmd string, args []string) NodeConfig {
 	mdnsService := fs.String("mdns-service", "_clawdbot-node._tcp", "mDNS service type")
 	mdnsDomain := fs.String("mdns-domain", "local.", "mDNS domain")
 	mdnsName := fs.String("mdns-name", "", "mDNS instance name override")
-	_ = fs.Parse(args)
+	if err := validateTargets(fs, args); err != nil {
+		return NodeConfig{}, err
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
+		}
+		return NodeConfig{}, err
+	}
+	if fs.NArg() != 0 {
+		return NodeConfig{}, fmt.Errorf("%s takes flags only", cmd)
+	}
+	if *deliver && (*deliverChannel == "" || *deliverTo == "") {
+		return NodeConfig{}, errors.New("-deliver requires -deliver-channel and -deliver-to")
+	}
 
 	family := strings.TrimSpace(*deviceFamily)
 	if family == "" {
@@ -247,7 +272,41 @@ func parseFlags(cmd string, args []string) NodeConfig {
 	if cfg.ChatSessionKey == "" {
 		cfg.ChatSessionKey = cfg.SessionKey
 	}
-	return cfg
+	return cfg, nil
+}
+
+// Check each occurrence before flag.Parse consumes the next option as a
+// string value or a repeated flag overwrites an earlier blank.
+func validateTargets(fs *flag.FlagSet, args []string) error {
+	for i := 0; i < len(args); i++ {
+		name, value, inline := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
+		f := fs.Lookup(name)
+		if f == nil || !strings.HasPrefix(args[i], "-") {
+			break // Let flag.Parse handle help, unknown flags and positional arguments.
+		}
+		if _, ok := f.Value.(flag.Getter).Get().(string); !ok {
+			continue
+		}
+		if !inline {
+			i++
+			if i == len(args) {
+				return fmt.Errorf("-%s requires a value", name)
+			}
+			value = args[i]
+		}
+		freeText := name == "stt-args" || name == "ping-message"
+		if !freeText && name != "state" && strings.TrimSpace(value) == "" {
+			return fmt.Errorf("-%s requires a non-blank value", name)
+		}
+		if !inline && len(value) > 1 && value[0] == '-' && (value[1] < '0' || value[1] > '9') {
+			next, _, _ := strings.Cut(strings.TrimLeft(value, "-"), "=")
+			if freeText && fs.Lookup(next) == nil && next != "help" && next != "h" {
+				continue
+			}
+			return fmt.Errorf("-%s requires a value (use -%s=value for a leading dash)", name, name)
+		}
+	}
+	return nil
 }
 
 func runPair(cfg NodeConfig) error {
